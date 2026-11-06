@@ -5463,19 +5463,19 @@ SUBROUTINE GET_SLW_FJ(NGG,FFJ,FFJ_SUP)
       !Particularize the calculation depending on the mixture method
       !-----------------------------------------------------------------
       select case(trim(mixing_method_aux))   
-         case('one_species')
+         case('ONE_SPECIES')
             molm = mol_density*mole_frac
             
-         case('multiplication')
+         case('MULTIPLICATION')
             molm = mol_density
    
-         case('superposition')
+         case('SUPERPOSITION')
             molm = mol_density
 
-         case('multiple_integration')
+         case('MULTIPLE_INTEGRATION')
             molm = mol_density*mole_frac
          
-         case('albdf_precombined')
+         case('ALBDF_PRECOMBINED')
             molm = mol_density
             
          case default
