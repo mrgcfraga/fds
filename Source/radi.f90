@@ -3914,7 +3914,7 @@ REAL(EB), ALLOCATABLE, DIMENSION(:) :: Z_ARRAY
 ! Variables added for the SLW model
 REAL(EB) :: SLW_CSUP_LOC,SLW_F0,DUMMY_EB,SLW_CSUP_LOC0
 REAL(EB),ALLOCATABLE,DIMENSION(:) :: SLW_XS
-INTEGER :: IBND_LOW
+INTEGER :: IBND_LOW,IBND_UP
 LOGICAL :: SLW_TRANSPARENT_WINDOW
 IF (SLW_MODEL) THEN
    ALLOCATE(SLW_XS(NUMBER_OF_RAD_SPECIES))
@@ -4025,7 +4025,9 @@ IF (UPDATE_INTENSITY) THEN
 ENDIF
 
 ! Loop over spectral bands
-IBND_LOW = 1; IF (SLW_MODEL) IBND_LOW = 0
+IBND_LOW = 1
+IBND_UP = NUMBER_SPECTRAL_BANDS
+IF (SLW_MODEL) IBND_LOW = IBND_LOW + 1
 BAND_LOOP: DO IBND = IBND_LOW,NUMBER_SPECTRAL_BANDS
 
    KAPPA_PART = 0._EB
@@ -4046,7 +4048,8 @@ BAND_LOOP: DO IBND = IBND_LOW,NUMBER_SPECTRAL_BANDS
          (GET_VOLUME_FRACTION(CO2_INDEX,Z_ARRAY,R_MIXTURE)+TWENTY_EPSILON_EB) ! Molar ratio
       BBFA = A_WSGG(TMPA,MOL_RAT,IBND)
    ELSEIF (SLW_MODEL) THEN
-      SLW_TRANSPARENT_WINDOW = .FALSE.; IF (IBND.EQ.0) SLW_TRANSPARENT_WINDOW = .TRUE.
+      SLW_TRANSPARENT_WINDOW = .FALSE.
+      IF (IBND.EQ.1) SLW_TRANSPARENT_WINDOW = .TRUE.
       Z_ARRAY(1:N_TRACKED_SPECIES) = SPECIES_MIXTURE(1:N_TRACKED_SPECIES)%ZZ0                  ! Mass frac of the tracked species in ambient
       R_MIXTURE = RSUM0                                                       ! Specific gas constant of the mixture
       X_H2O = GET_VOLUME_FRACTION(H2O_INDEX,Z_ARRAY,R_MIXTURE)
@@ -4230,9 +4233,12 @@ BAND_LOOP: DO IBND = IBND_LOW,NUMBER_SPECTRAL_BANDS
                TOTAL_P = PBAR(K,PRESSURE_ZONE(I,J,K)) + RHO(I,J,K)*(H(I,J,K)-KRES(I,J,K))    ! Total pressure
                SLW_XS(SLW_ID_H2O) = X_H2O
                SLW_XS(SLW_ID_CO2) = X_CO2
-               CALL COMPUTE_SLW_GAS_PARAMETERS(KAPPA_GAS(I,J,K),BBF,SLW_CJ_SUP_REF(IBND),SLW_CSUP_LOC0,&
-                  SLW_FJ_REF(IBND),SLW_FJ_SUP_REF(IBND),SLW_F0,TMP(I,J,K),SLW_XS,&
-                  NONUNIFORM_METHOD=SLW_NUNI_INTERNAL,TRANSPARENT_WINDOW=SLW_TRANSPARENT_WINDOW)
+               CALL COMPUTE_SLW_GAS_PARAMETERS(&
+                  KAPPA_GAS(I,J,K),BBF,SLW_CJ_SUP_REF(IBND),&
+                  SLW_CSUP_LOC0,SLW_FJ_REF(IBND),SLW_FJ_SUP_REF(IBND),&
+                  SLW_F0,TMP(I,J,K),SLW_XS,&
+                  NONUNIFORM_METHOD=SLW_NUNI_INTERNAL,&
+                  TRANSPARENT_WINDOW=SLW_TRANSPARENT_WINDOW)
                KFST4_GAS(I,J,K) = BBF*KAPPA_GAS(I,J,K)*FOUR_SIGMA*TMP(I,J,K)**4._EB
                IF (CHI_R(I,J,K)*Q(I,J,K)>QR_CLIP) THEN ! Precomputation of quantities for the RTE source term correction
                   VOL = R(I)*DX(I)*DY(J)*DZ(K)*ALPHA_CC
@@ -5349,16 +5355,15 @@ SUBROUTINE GET_SLW_CJ(CMIN,CMAX,NGG,CCJ,CCJ_SUP)
    !-----------------------------------------------------------------
    !Computing the suplementar cross-sections
    !-----------------------------------------------------------------
-   DO II=1,NGG
-      CCJ_SUP(II) = CMIN*(CMAX/CMIN)**&
-                              (REAL(II,EB)/REAL(NGG,EB))
+   DO II=1,NGG+1
+      CCJ_SUP(II) = CMIN*(CMAX/CMIN)**(REAL(II-1,EB)/REAL(NGG+1,EB))
    ENDDO
       
    !-----------------------------------------------------------------
    !Computing the gray gas absorption cross-sections
    !-----------------------------------------------------------------
-   CCJ(1)= SQRT(CCJ_SUP(1)*CMIN)
-   DO II=2,NGG
+   CCJ(1)= 0._EB
+   DO II=2,NGG+1
       CCJ(II)= GET_SLW_SINGLE_CJ(CCJ_SUP(II-1),CCJ_SUP(II))
    ENDDO
       
@@ -5366,7 +5371,6 @@ END SUBROUTINE GET_SLW_CJ
 
 !====================================================================
 !Function to define the ALDBFs divisions (for RC-SLW)
-!OKAY
 !====================================================================
 SUBROUTINE GET_SLW_FJ(NGG,FFJ,FFJ_SUP)
    
@@ -5415,10 +5419,11 @@ SUBROUTINE GET_SLW_FJ(NGG,FFJ,FFJ_SUP)
       !-----------------------------------------------------------------
       !Computing the ALBDFs
       !-----------------------------------------------------------------
-      DO II=1,NGG
+      FFJ_SUP(1) = FMIN; FFJ(1) = 0._EB
+      DO II=2,NGG+1
          SUM_W = 0._EB
-         DO KK=1,II
-            SUM_W = SUM_W + W_I(KK)
+         DO KK=2,II
+            SUM_W = SUM_W + W_I(KK-1)
          ENDDO
          FFJ_SUP(II) = FMIN + (FMAX - FMIN)*SUM_W                        !Supplementar
          FFJ(II) = FMIN + X_I(II)*(FMAX - FMIN)
@@ -5431,111 +5436,111 @@ SUBROUTINE GET_SLW_FJ(NGG,FFJ,FFJ_SUP)
    !absorption coefficient in the SLW model
    !OKAY
    !====================================================================
-   real(eb) function slw_kappa_func(ttmp,press,mole_frac,ccj,&
-                                    compute_cj,mixing_method)
+   REAL(EB) FUNCTION SLW_KAPPA_FUNC(TTMP,PRESS,MOLE_FRAC,CCJ,&
+                                    COMPUTE_CJ,MIXING_METHOD)
    
       !-----------------------------------------------------------------
-      !Declaration of variables
+      !DECLARATION OF VARIABLES
       !-----------------------------------------------------------------
-      use comp_functions, only: shutdown
-      use GLOBAL_CONSTANTS, only: R0
-      implicit none
-      character(*),optional,intent(in) :: mixing_method
-      real(eb),parameter :: atm_pa=101325._eb
-      character(200) :: mixing_method_aux
-      real(eb),intent(in) :: ttmp,press,ccj,mole_frac
-      real(eb) :: mol_density,molm
-      logical,optional :: compute_cj
-      logical :: reverse
+      USE COMP_FUNCTIONS, ONLY: SHUTDOWN
+      USE GLOBAL_CONSTANTS, ONLY: R0
+      IMPLICIT NONE
+      CHARACTER(*),OPTIONAL,INTENT(IN) :: MIXING_METHOD
+      REAL(EB),PARAMETER :: ATM_PA=101325._EB
+      CHARACTER(200) :: MIXING_METHOD_AUX
+      REAL(EB),INTENT(IN) :: TTMP,PRESS,CCJ,MOLE_FRAC
+      REAL(EB) :: MOL_DENSITY,MOLM
+      LOGICAL,OPTIONAL :: COMPUTE_CJ
+      LOGICAL :: REVERSE
 
       !-----------------------------------------------------------------
-      !Set up parameters
+      !SET UP PARAMETERS
       !-----------------------------------------------------------------
-      !Set up optional parameter for the reverse calculation
-      reverse = .false.; if (present(compute_cj)) reverse = compute_cj  
+      !SET UP OPTIONAL PARAMETER FOR THE REVERSE CALCULATION
+      REVERSE = .FALSE.; IF (PRESENT(COMPUTE_CJ)) REVERSE = COMPUTE_CJ  
   
-      !Set up optional parameter for the mixing method
-      mixing_method_aux = trim(slw_mixture_method)
-      if (present(mixing_method)) mixing_method_aux = trim(mixing_method)
-      mol_density = atm_pa*press/(ttmp*R0)                              !Mole density
+      !SET UP OPTIONAL PARAMETER FOR THE MIXING METHOD
+      MIXING_METHOD_AUX = TRIM(SLW_MIXTURE_METHOD)
+      IF (PRESENT(MIXING_METHOD)) MIXING_METHOD_AUX = TRIM(MIXING_METHOD)
+      MOL_DENSITY = ATM_PA*PRESS/(TTMP*R0)                              !MOLE DENSITY
 
       !-----------------------------------------------------------------
-      !Particularize the calculation depending on the mixture method
+      !PARTICULARIZE THE CALCULATION DEPENDING ON THE MIXTURE METHOD
       !-----------------------------------------------------------------
-      select case(trim(mixing_method_aux))   
-         case('ONE_SPECIES')
-            molm = mol_density*mole_frac
+      SELECT CASE(TRIM(MIXING_METHOD_AUX))   
+         CASE('ONE_SPECIES')
+            MOLM = MOL_DENSITY*MOLE_FRAC
             
-         case('MULTIPLICATION')
-            molm = mol_density
+         CASE('MULTIPLICATION')
+            MOLM = MOL_DENSITY
    
-         case('SUPERPOSITION')
-            molm = mol_density
+         CASE('SUPERPOSITION')
+            MOLM = MOL_DENSITY
 
-         case('MULTIPLE_INTEGRATION')
-            molm = mol_density*mole_frac
+         CASE('MULTIPLE_INTEGRATION')
+            MOLM = MOL_DENSITY*MOLE_FRAC
          
-         case('ALBDF_PRECOMBINED')
-            molm = mol_density
+         CASE('ALBDF_PRECOMBINED')
+            MOLM = MOL_DENSITY
             
-         case default
+         CASE DEFAULT
 
-            call shutdown('Problem in the specification of&
-                          & slw_mixture_method')
-      endselect
+            CALL SHUTDOWN('PROBLEM IN THE SPECIFICATION OF&
+                          & SLW_MIXTURE_METHOD')
+      ENDSELECT
 
       !-----------------------------------------------------------------
-      !Finish up the calculation
+      !FINISH UP THE CALCULATION
       !-----------------------------------------------------------------
-      if (reverse) then                                                 !Compute cj from kappaj = ccj
-         slw_kappa_func = ccj/molm
-      else                                                              !Compute kappaj from cj = ccj (default)
-         slw_kappa_func = molm*ccj
-      endif
+      IF (REVERSE) THEN                                                 !COMPUTE CJ FROM KAPPAJ = CCJ
+         SLW_KAPPA_FUNC = CCJ/MOLM
+      ELSE                                                              !COMPUTE KAPPAJ FROM CJ = CCJ (DEFAULT)
+         SLW_KAPPA_FUNC = MOLM*CCJ
+      ENDIF
          
-   endfunction slw_kappa_func
+   ENDFUNCTION SLW_KAPPA_FUNC
 
    !====================================================================
    !Function to compute the gray gas 
    !weighting coefficient in the SLW model
    !====================================================================
-   real(eb) function slw_a_func(ttmp,xxs,ttsource,ccj_sup1,ccj_sup0,&
-                                bslw_band_index)
+   REAL(EB) FUNCTION SLW_A_FUNC(TTMP,XXS,TTSOURCE,CCJ_SUP1,CCJ_SUP0,&
+                                BSLW_BAND_INDEX)
       
       !-----------------------------------------------------------------
-      !Declaration of variables
+      !DECLARATION OF VARIABLES
       !-----------------------------------------------------------------
-      implicit none
-      integer,optional :: bslw_band_index
-      integer :: ipb
-      real(eb),intent(in) :: ttmp,ttsource,xxs(:),ccj_sup1
-      real(eb),optional :: ccj_sup0
-      real(eb) :: F1,F0
-      logical :: slw_twindow
+      IMPLICIT NONE
+      INTEGER,OPTIONAL :: BSLW_BAND_INDEX
+      INTEGER :: IPB
+      REAL(EB),INTENT(IN) :: TTMP,TTSOURCE,XXS(:),CCJ_SUP1
+      REAL(EB),OPTIONAL :: CCJ_SUP0
+      REAL(EB) :: F1,F0
+      LOGICAL :: SLW_TWINDOW
       
       !-----------------------------------------------------------------
-      !Set up flags
+      !SET UP FLAGS
       !-----------------------------------------------------------------
-      ipb = 1; if (present(bslw_band_index)) ipb = bslw_band_index      !Set up optional parameter
-      slw_twindow = .false.; if(.not.present(ccj_sup0)) &               !Check if the gas is a transparent window
-                                                   slw_twindow = .true.
+      IPB = 1; IF (PRESENT(BSLW_BAND_INDEX)) IPB = BSLW_BAND_INDEX      !SET UP OPTIONAL PARAMETER
+      SLW_TWINDOW = .FALSE.; IF(.NOT.PRESENT(CCJ_SUP0)) &               !CHECK IF THE GAS IS A TRANSPARENT WINDOW
+                                                   SLW_TWINDOW = .TRUE.
 
       !-----------------------------------------------------------------
-      !Compute ALBDFs
+      !COMPUTE ALBDFS
       !-----------------------------------------------------------------
-!      F1 = albdf_mix(ttmp,xxs,ttsource,ccj_sup1,ipb)
-      if (slw_twindow) then
-         F0 = 0._eb
-      else
-!         F0 = albdf_mix(ttmp,xxs,ttsource,ccj_sup0,ipb)
-      endif
+      F1 = ALBDF_MIX(TTMP,XXS,TTSOURCE,CCJ_SUP1,IPB)
+      IF (SLW_TWINDOW) THEN
+         F0 = 0._EB
+      ELSE
+         F0 = ALBDF_MIX(TTMP,XXS,TTSOURCE,CCJ_SUP0,IPB)
+      ENDIF
 
       !-----------------------------------------------------------------
-      !Apply the definition of the weighting coefficient
+      !APPLY THE DEFINITION OF THE WEIGHTING COEFFICIENT
       !-----------------------------------------------------------------
-      slw_a_func =  F1 - F0
+      SLW_A_FUNC =  F1 - F0
             
-   endfunction slw_a_func
+   ENDFUNCTION SLW_A_FUNC
 
    !====================================================================
    !Function to interpolate the ALBDF database
@@ -5875,101 +5880,101 @@ SUBROUTINE GET_SLW_FJ(NGG,FFJ,FFJ_SUP)
    !Function to check if species isp is a participating 
    !species  in the framework of the SLW model
    !====================================================================
-   logical function is_slw_species(isp)
+   LOGICAL FUNCTION IS_SLW_SPECIES(ISP)
       
-      implicit none
-      integer,intent(in) :: isp
-      is_slw_species = (albdf_nx(isp).gt.0).and.&
-                       (albdf_file(isp).ne.'null')
+      IMPLICIT NONE
+      INTEGER,INTENT(IN) :: ISP
+      IS_SLW_SPECIES = (ALBDF_NX(ISP).GT.0).AND.&
+                       (ALBDF_FILE(ISP).NE.'NULL')
 
-   endfunction is_slw_species
+   ENDFUNCTION IS_SLW_SPECIES
 
    !====================================================================
    !Function to compute the Planck-mean
    !absorption coefficient with the SLW model
    !====================================================================
-   real(eb) function get_slw_kp(Tgas,Pgas,Xgas,Tsource,ngas,&
-                                prepare_albdf,bslw_band_index)
+   REAL(EB) FUNCTION GET_SLW_KP(TGAS,PGAS,XGAS,TSOURCE,NGAS,&
+                                PREPARE_ALBDF,BSLW_BAND_INDEX)
    
       !-----------------------------------------------------------------
-      !Declaration of variables
+      !DECLARATION OF VARIABLES
       !-----------------------------------------------------------------
-      use MEMORY_FUNCTIONS, only: CHKMEMERR
-      implicit none
-      integer :: ierr,jgas,ipb
-      integer,intent(in) :: ngas
-      integer,optional :: bslw_band_index
-      logical,optional :: prepare_albdf
-      logical :: go_albdf,transparent_window
-      real(eb),intent(in) :: Pgas,Tgas,Tsource,Xgas(:)
-      real(eb) :: cj_sup_loc,F0
-      real(eb),allocatable,dimension(:) :: cj_ref,cj_sup_ref
-      real(eb),allocatable,dimension(:) :: Fj_ref,Fj_sup_ref
-      real(eb) :: a_j,kappa_j,sum_kp
-      a_j = Pgas  !Added just to avoid a compilation warning
+      USE MEMORY_FUNCTIONS, ONLY: CHKMEMERR
+      IMPLICIT NONE
+      INTEGER :: IERR,JGAS,IPB
+      INTEGER,INTENT(IN) :: NGAS
+      INTEGER,OPTIONAL :: BSLW_BAND_INDEX
+      LOGICAL,OPTIONAL :: PREPARE_ALBDF
+      LOGICAL :: GO_ALBDF,TRANSPARENT_WINDOW
+      REAL(EB),INTENT(IN) :: PGAS,TGAS,TSOURCE,XGAS(:)
+      REAL(EB) :: CJ_SUP_LOC,F0
+      REAL(EB),ALLOCATABLE,DIMENSION(:) :: CJ_REF,CJ_SUP_REF
+      REAL(EB),ALLOCATABLE,DIMENSION(:) :: FJ_REF,FJ_SUP_REF
+      REAL(EB) :: A_J,KAPPA_J,SUM_KP
+      A_J = PGAS  !ADDED JUST TO AVOID A COMPILATION WARNING
       
       !-----------------------------------------------------------------
-      !Set up the optional parameters
+      !SET UP THE OPTIONAL PARAMETERS
       !-----------------------------------------------------------------     
-      !Flag for loading the ALBDF
-      go_albdf = .false.
-      if (present(prepare_albdf)) go_albdf = prepare_albdf
+      !FLAG FOR LOADING THE ALBDF
+      GO_ALBDF = .FALSE.
+      IF (PRESENT(PREPARE_ALBDF)) GO_ALBDF = PREPARE_ALBDF
       
-      !Band index
-      ipb = 1; if (present(bslw_band_index)) ipb = bslw_band_index
+      !BAND INDEX
+      IPB = 1; IF (PRESENT(BSLW_BAND_INDEX)) IPB = BSLW_BAND_INDEX
 
       !-----------------------------------------------------------------
-      !Allocating arrays
+      !ALLOCATING ARRAYS
       !-----------------------------------------------------------------
-      allocate(cj_ref(0:ngas),stat=ierr)
-      call CHKMEMERR('get_slw_kp','cj_ref',ierr)
-      allocate(cj_sup_ref(0:ngas),stat=ierr)
-      call CHKMEMERR('get_slw_kp','cj_sup_ref',ierr)
-      allocate(Fj_ref(0:ngas),stat=ierr)
-      call CHKMEMERR('get_slw_kp','Fj_ref',ierr)
-      allocate(Fj_sup_ref(0:ngas),stat=ierr)
-      call CHKMEMERR('get_slw_kp','Fj_sup_ref',ierr)
+      ALLOCATE(CJ_REF(1:NGAS+1),STAT=IERR)
+      CALL CHKMEMERR('GET_SLW_KP','CJ_REF',IERR)
+      ALLOCATE(CJ_SUP_REF(1:NGAS+1),STAT=IERR)
+      CALL CHKMEMERR('GET_SLW_KP','CJ_SUP_REF',IERR)
+      ALLOCATE(FJ_REF(1:NGAS+1),STAT=IERR)
+      CALL CHKMEMERR('GET_SLW_KP','FJ_REF',IERR)
+      ALLOCATE(FJ_SUP_REF(1:NGAS+1),STAT=IERR)
+      CALL CHKMEMERR('GET_SLW_KP','FJ_SUP_REF',IERR)
 
       !-----------------------------------------------------------------
-      !Define cross-sections
+      !DEFINE CROSS-SECTIONS
       !-----------------------------------------------------------------
-      if (slw_F_discretization) then
-         call get_slw_Fj(ngas,Fj_ref(1:ngas),Fj_sup_ref(1:ngas))
-         Fj_sup_ref(0) = slw_Fmin  
-      else
-         call get_slw_cj(slw_cmin,slw_cmax,ngas,cj_ref(1:ngas),&
-                         cj_sup_ref(1:ngas))
-         cj_sup_ref(0) = slw_cmin         
-      endif
+      IF (SLW_F_DISCRETIZATION) THEN
+         CALL GET_SLW_FJ(NGAS,FJ_REF(1:NGAS+1),FJ_SUP_REF(1:NGAS+1))
+         FJ_SUP_REF(1) = SLW_FMIN  
+      ELSE
+         CALL GET_SLW_CJ(SLW_CMIN,SLW_CMAX,NGAS+1,CJ_REF(1:NGAS+1),&
+                         CJ_SUP_REF(1:NGAS))
+         CJ_SUP_REF(1) = SLW_CMIN         
+      ENDIF
 
       !-----------------------------------------------------------------
-      !Main loop
+      !MAIN LOOP
       !-----------------------------------------------------------------
-      sum_kp = 0._eb
-      gas_loop: do jgas=0,ngas
-         !Check if the gas is a transparent window
-         transparent_window = .false.                                   !The transparent window should be included in 
-         if (jgas.eq.0) transparent_window = .true.                     !  the gas_loop loop to initialize F0
+      SUM_KP = 0._EB
+      GAS_LOOP: DO JGAS=1,NGAS+1
+         !CHECK IF THE GAS IS A TRANSPARENT WINDOW
+         TRANSPARENT_WINDOW = .FALSE.                                   !THE TRANSPARENT WINDOW SHOULD BE INCLUDED IN 
+         IF (JGAS.EQ.1) TRANSPARENT_WINDOW = .TRUE.                     !  THE GAS_LOOP LOOP TO INITIALIZE F0
       
-         !Compute properties for the gas
-         call compute_slw_gas_parameters(kappa_j,a_j,cj_sup_ref(jgas),&
-            cj_sup_loc,Fj_ref(jgas),Fj_sup_ref(jgas),F0,Tgas,Xgas,&
-            reference_T=Tsource,reference_xs=Xgas,transparent_window=&
-            transparent_window,bslw_band_index=ipb)
+         !COMPUTE PROPERTIES FOR THE GAS
+         CALL COMPUTE_SLW_GAS_PARAMETERS(KAPPA_J,A_J,CJ_SUP_REF(JGAS),&
+            CJ_SUP_LOC,FJ_REF(JGAS),FJ_SUP_REF(JGAS),F0,TGAS,XGAS,&
+            REFERENCE_T=TSOURCE,REFERENCE_XS=XGAS,TRANSPARENT_WINDOW=&
+            TRANSPARENT_WINDOW,BSLW_BAND_INDEX=IPB)
 
-         !Summing for the Planck-mean absorption coefficient
-         sum_kp = sum_kp + kappa_j*a_j
+         !SUMMING FOR THE PLANCK-MEAN ABSORPTION COEFFICIENT
+         SUM_KP = SUM_KP + KAPPA_J*A_J
             
-      enddo gas_loop
-      get_slw_kp = sum_kp
+      ENDDO GAS_LOOP
+      GET_SLW_KP = SUM_KP
       
       !-----------------------------------------------------------------
-      !Deallocate arrays
+      !DEALLOCATE ARRAYS
       !-----------------------------------------------------------------
-      deallocate(cj_ref,cj_sup_ref)
-      deallocate(Fj_ref,Fj_sup_ref)
+      DEALLOCATE(CJ_REF,CJ_SUP_REF)
+      DEALLOCATE(FJ_REF,FJ_SUP_REF)
 
-   endfunction get_slw_kp 
+   ENDFUNCTION GET_SLW_KP 
 
    !====================================================================
    !Function to compute the gas emissivity with the SLW model
@@ -6008,35 +6013,35 @@ SUBROUTINE GET_SLW_FJ(NGG,FFJ,FFJ_SUP)
       !-----------------------------------------------------------------
       !ALLOCATING ARRAYS
       !-----------------------------------------------------------------
-      ALLOCATE(CJ_REF(0:NGAS),STAT=IERR)
+      ALLOCATE(CJ_REF(1:NGAS+1),STAT=IERR)
       CALL CHKMEMERR('GET_SLW_EMISSIVITY','CJ_REF',IERR)
-      ALLOCATE(CJ_SUP_REF(0:NGAS),STAT=IERR)
+      ALLOCATE(CJ_SUP_REF(1:NGAS+1),STAT=IERR)
       CALL CHKMEMERR('GET_SLW_EMISSIVITY','CJ_SUP_REF',IERR)
-      ALLOCATE(FJ_REF(0:NGAS),STAT=IERR)
+      ALLOCATE(FJ_REF(1:NGAS+1),STAT=IERR)
       CALL CHKMEMERR('GET_SLW_EMISSIVITY','FJ_REF',IERR)
-      ALLOCATE(FJ_SUP_REF(0:NGAS),STAT=IERR)
+      ALLOCATE(FJ_SUP_REF(1:NGAS+1),STAT=IERR)
       CALL CHKMEMERR('GET_SLW_EMISSIVITY','FJ_SUP_REF',IERR)
 
       !-----------------------------------------------------------------
       !DEFINE CROSS-SECTIONS
       !-----------------------------------------------------------------
       IF (SLW_F_DISCRETIZATION) THEN
-         CALL GET_SLW_FJ(NGAS,FJ_REF(1:NGAS),FJ_SUP_REF(1:NGAS))
-         FJ_SUP_REF(0) = SLW_FMIN  
+         CALL GET_SLW_FJ(NGAS,FJ_REF(1:NGAS+1),FJ_SUP_REF(1:NGAS+1))
+         FJ_SUP_REF(1) = SLW_FMIN  
       ELSE
-         CALL GET_SLW_CJ(SLW_CMIN,SLW_CMAX,NGAS,CJ_REF(1:NGAS),&
-                         CJ_SUP_REF(1:NGAS))
-         CJ_SUP_REF(0) = SLW_CMIN         
+         CALL GET_SLW_CJ(SLW_CMIN,SLW_CMAX,NGAS,CJ_REF(1:NGAS+1),&
+                         CJ_SUP_REF(1:NGAS+1))
+         CJ_SUP_REF(1) = SLW_CMIN         
       ENDIF
 
       !-----------------------------------------------------------------
       !MAIN LOOP
       !-----------------------------------------------------------------
       SUM_EMI = 0._EB
-      GAS_LOOP: DO JGAS=0,NGAS
+      GAS_LOOP: DO JGAS=1,NGAS+1
          !CHECK IF THE GAS IS A TRANSPARENT WINDOW
          TRANSPARENT_WINDOW = .FALSE.                                   !THE TRANSPARENT WINDOW SHOULD BE INCLUDED IN 
-         IF (JGAS.EQ.0) TRANSPARENT_WINDOW = .TRUE.                     !  THE GAS_LOOP LOOP TO INITIALIZE F0
+         IF (JGAS.EQ.1) TRANSPARENT_WINDOW = .TRUE.                     !  THE GAS_LOOP LOOP TO INITIALIZE F0
       
          !COMPUTE PROPERTIES FOR THE GAS
          CALL COMPUTE_SLW_GAS_PARAMETERS(KAPPA_J,A_J,CJ_SUP_REF(JGAS),&

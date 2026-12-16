@@ -746,61 +746,61 @@ CONTAINS
    !xarray(j+1); npts is the number of points in the array.
    !Returns j=0 or j=npts if xval is out of bounds.
    !(adapted from Numerical Recipes)
-   integer function locate(xarray,xval,npts)
+   INTEGER FUNCTION LOCATE(XARRAY,XVAL,NPTS)
 
       !-----------------------------------------------------------------
-      !Declaration of variables
+      !DECLARATION OF VARIABLES
       !-----------------------------------------------------------------
-      implicit none
-      integer :: npts
-      integer :: jl,ju,jm
-      real(eb),intent(in) :: xarray(npts),xval
-      logical :: ascnd
+      IMPLICIT NONE
+      INTEGER :: NPTS
+      INTEGER :: JL,JU,JM
+      REAL(EB),INTENT(IN) :: XARRAY(NPTS),XVAL
+      LOGICAL :: ASCND
 
       !-----------------------------------------------------------------
-      !Find if the array is in ascending or descending order
+      !FIND IF THE ARRAY IS IN ASCENDING OR DESCENDING ORDER
       !-----------------------------------------------------------------
-      if (xarray(npts).ge.xarray(1)) ascnd = .true.
-      if (xarray(npts).lt.xarray(1)) ascnd = .false.
+      IF (XARRAY(NPTS).GE.XARRAY(1)) ASCND = .TRUE.
+      IF (XARRAY(NPTS).LT.XARRAY(1)) ASCND = .FALSE.
       
       !-----------------------------------------------------------------
-      !Main loop
+      !MAIN LOOP
       !-----------------------------------------------------------------
-      jl = 0                                                            !Initialize lower
-      ju = npts + 1                                                     !and upper limits
-      do
-         if ((ju-jl).le.1) exit
-         jm=(ju+jl)/2                                                   !Compute midpoint
-         if (ascnd.eqv.(xval.ge.xarray(jm))) then                       !and replace the 
-            jl=jm                                                       !upper or lower
-         else                                                           !limits accordingly
-            ju=jm
-         end if
-      end do
+      JL = 0                                                            !INITIALIZE LOWER
+      JU = NPTS + 1                                                     !AND UPPER LIMITS
+      DO
+         IF ((JU-JL).LE.1) EXIT
+         JM=(JU+JL)/2                                                   !COMPUTE MIDPOINT
+         IF (ASCND.EQV.(XVAL.GE.XARRAY(JM))) THEN                       !AND REPLACE THE 
+            JL=JM                                                       !UPPER OR LOWER
+         ELSE                                                           !LIMITS ACCORDINGLY
+            JU=JM
+         END IF
+      END DO
       
       !-----------------------------------------------------------------
-      !Set the output
+      !SET THE OUTPUT
       !-----------------------------------------------------------------
-      if (xval.eq.xarray(1)) then
-         locate=1
-      elseif (xval.eq.xarray(npts)) then
-         locate=npts-1
-      else
-         locate=jl
-      endif
+      IF (XVAL.EQ.XARRAY(1)) THEN
+         LOCATE=1
+      ELSEIF (XVAL.EQ.XARRAY(NPTS)) THEN
+         LOCATE=NPTS-1
+      ELSE
+         LOCATE=JL
+      ENDIF
    
-   endfunction locate
+   ENDFUNCTION LOCATE
    
    !====================================================================
    !Kronecker delta function
    !====================================================================
-   integer function kron_delta(ii,jj)
+   INTEGER FUNCTION KRON_DELTA(II,JJ)
    
-      implicit none
-      integer,intent(in) :: ii,jj
-      kron_delta = 1; if (ii.ne.jj) kron_delta = 0
+      IMPLICIT NONE
+      INTEGER,INTENT(IN) :: II,JJ
+      KRON_DELTA = 1; IF (II.NE.JJ) KRON_DELTA = 0
    
-   endfunction kron_delta
+   ENDFUNCTION KRON_DELTA
 
    !====================================================================
    !Subroutine to define the quadrature points and 
@@ -808,45 +808,45 @@ CONTAINS
    !====================================================================
    !(Adapted from the gauleg subroutine in Numerical Recipes)
    !x1 and x2 are the upper and lower limits of the quadrature
-   subroutine quad_gauss_legendre(x1,x2,npts,xquad,wquad)
+   SUBROUTINE QUAD_GAUSS_LEGENDRE(X1,X2,NPTS,XQUAD,WQUAD)
    
-      use precision_parameters, only: pi
-      implicit none
-      integer,intent(in) :: npts
-      real(eb),intent(in) :: x1,x2
-      real(eb),intent(out) :: xquad(npts),wquad(npts)
-      real(eb), parameter :: eps=3.0e-14_eb
-      integer :: i,j,m
-      real(eb) :: xl,xm
-      real(eb) :: p1,p2,p3,pp,z,z1
+      USE PRECISION_PARAMETERS, ONLY: PI
+      IMPLICIT NONE
+      INTEGER,INTENT(IN) :: NPTS
+      REAL(EB),INTENT(IN) :: X1,X2
+      REAL(EB),INTENT(OUT) :: XQUAD(NPTS),WQUAD(NPTS)
+      REAL(EB), PARAMETER :: EPS=3.0E-14_EB
+      INTEGER :: I,J,M
+      REAL(EB) :: XL,XM
+      REAL(EB) :: P1,P2,P3,PP,Z,Z1
       
-      m=(npts+1)/2                                                      !The roots are symmetrical, so only 
-                                                                        !half of them needs to be found
-      xm=0.5d0*(x2+x1)
-      xl=0.5d0*(x2-x1)
-      do i=1,m                                                          !Loop over the roots
-         z = cos(pi*(real(i,eb)-0.25_eb)/(real(npts,eb)+0.5_eb))        !Approximation for the ith root
-         do
-            p1 = 1._eb
-            p2 = 0._eb
-            do j=1,npts                                                 !Loop up the recurrence relation
-               p3 = p2                                                  !to get the Legendre polynomial
-               p2 = p1                                                  !evaluated at z
-               p1=(real(2*j-1,eb)*z*p2-real(j-1,eb)*p3)/real(j,eb)      !Desired Legendre polynomial 
-            enddo
-            pp=real(npts,eb)*(z*p1-p2)/(z*z-1._eb)
-            z1 = z
-            z = z1 - p1/pp                                              !Newton's method
-            if (abs(z-z1).lt.eps) exit
-         enddo
-         xquad(i) = xm-xl*z                                             !Scale the root to the desired interval,
-         xquad(npts+1-i) = xm+xl*z                                      !and put in its symmetric counterpart.
-         wquad(i) = 2._eb*xl/((1._eb-z*z)*pp*pp)                        !Compute the weight
-         wquad(npts+1-i) = wquad(i)                                     !and its symmetric counterpar
+      M=(NPTS+1)/2                                                      !THE ROOTS ARE SYMMETRICAL, SO ONLY 
+                                                                        !HALF OF THEM NEEDS TO BE FOUND
+      XM=0.5D0*(X2+X1)
+      XL=0.5D0*(X2-X1)
+      DO I=1,M                                                          !LOOP OVER THE ROOTS
+         Z = COS(PI*(REAL(I,EB)-0.25_EB)/(REAL(NPTS,EB)+0.5_EB))        !APPROXIMATION FOR THE ITH ROOT
+         DO
+            P1 = 1._EB
+            P2 = 0._EB
+            DO J=1,NPTS                                                 !LOOP UP THE RECURRENCE RELATION
+               P3 = P2                                                  !TO GET THE LEGENDRE POLYNOMIAL
+               P2 = P1                                                  !EVALUATED AT Z
+               P1=(REAL(2*J-1,EB)*Z*P2-REAL(J-1,EB)*P3)/REAL(J,EB)      !DESIRED LEGENDRE POLYNOMIAL 
+            ENDDO
+            PP=REAL(NPTS,EB)*(Z*P1-P2)/(Z*Z-1._EB)
+            Z1 = Z
+            Z = Z1 - P1/PP                                              !NEWTON'S METHOD
+            IF (ABS(Z-Z1).LT.EPS) EXIT
+         ENDDO
+         XQUAD(I) = XM-XL*Z                                             !SCALE THE ROOT TO THE DESIRED INTERVAL,
+         XQUAD(NPTS+1-I) = XM+XL*Z                                      !AND PUT IN ITS SYMMETRIC COUNTERPART.
+         WQUAD(I) = 2._EB*XL/((1._EB-Z*Z)*PP*PP)                        !COMPUTE THE WEIGHT
+         WQUAD(NPTS+1-I) = WQUAD(I)                                     !AND ITS SYMMETRIC COUNTERPAR
       
-      enddo
+      ENDDO
 
-   endsubroutine quad_gauss_legendre
+   ENDSUBROUTINE QUAD_GAUSS_LEGENDRE
 
   !====================================================================
    !Subroutine to define the quadrature points and weights according to 
@@ -855,69 +855,69 @@ CONTAINS
    !the weights are made to sum up to 2, which I do not think is 
    !correct, so I have divided the weights in that formulation by 2
    !====================================================================
-   subroutine quad_gauss_chebyshev(npoints,which_quad,xquad,wquad)
+   SUBROUTINE QUAD_GAUSS_CHEBYSHEV(NPOINTS,WHICH_QUAD,XQUAD,WQUAD)
    
       !-----------------------------------------------------------------
-      !Declaration of variables
+      !DECLARATION OF VARIABLES
       !-----------------------------------------------------------------
-      use comp_functions, only: shutdown
-      use precision_parameters, only: pi
-      implicit none
-      character(*),intent(in) :: which_quad
-      integer,intent(in) :: npoints
-      integer :: ii,kk,ll
-      real(eb),intent(out) :: xquad(npoints),wquad(npoints)
-      real(eb) :: thetak,wsum
+      USE COMP_FUNCTIONS, ONLY: SHUTDOWN
+      USE PRECISION_PARAMETERS, ONLY: PI
+      IMPLICIT NONE
+      CHARACTER(*),INTENT(IN) :: WHICH_QUAD
+      INTEGER,INTENT(IN) :: NPOINTS
+      INTEGER :: II,KK,LL
+      REAL(EB),INTENT(OUT) :: XQUAD(NPOINTS),WQUAD(NPOINTS)
+      REAL(EB) :: THETAK,WSUM
             
       !-----------------------------------------------------------------
-      !Compute the quadrature points and weights
+      !COMPUTE THE QUADRATURE POINTS AND WEIGHTS
       !-----------------------------------------------------------------
-      if (trim(which_quad).eq.'natural') then
-         do kk=1,npoints
-            ii = npoints - kk + 1                                       !Flip the resulting arrays
-            thetak = real(kk,eb)*pi/real(npoints + 1,eb)
-            xquad(ii) = dcos(thetak)
-            wsum = 0._eb
-            do ll=1,(npoints+1)/2
-               wsum = wsum + dsin(real(2*ll-1,eb)*thetak)/&
-                  real(2*ll-1,eb)
-            enddo
-            wquad(ii) = 4._eb*dsin(thetak)*wsum/real(npoints+1,eb)
-         enddo
+      IF (TRIM(WHICH_QUAD).EQ.'NATURAL') THEN
+         DO KK=1,NPOINTS
+            II = NPOINTS - KK + 1                                       !FLIP THE RESULTING ARRAYS
+            THETAK = REAL(KK,EB)*PI/REAL(NPOINTS + 1,EB)
+            XQUAD(II) = DCOS(THETAK)
+            WSUM = 0._EB
+            DO LL=1,(NPOINTS+1)/2
+               WSUM = WSUM + DSIN(REAL(2*LL-1,EB)*THETAK)/&
+                  REAL(2*LL-1,EB)
+            ENDDO
+            WQUAD(II) = 4._EB*DSIN(THETAK)*WSUM/REAL(NPOINTS+1,EB)
+         ENDDO
          
-      elseif (trim(which_quad).eq.'even-rank') then
-         do kk=1,npoints
-            ii = npoints - kk + 1                                       !Flip the resulting arrays
-            thetak = real(kk,eb)*pi/real(2*npoints + 1,eb)
-            xquad(ii) = dcos(thetak)
-            wsum = 0._eb
-            do ll=1,npoints
-               wsum = wsum + dsin(real(2*ll-1,eb)*thetak)/&
-                  real(2*ll-1,eb)
-            enddo
-            wquad(ii) = 8._eb*dsin(thetak)*wsum/real(2*npoints+1,eb)
-         enddo     
-         wquad = wquad/2._eb                                            !My addition
+      ELSEIF (TRIM(WHICH_QUAD).EQ.'EVEN-RANK') THEN
+         DO KK=1,NPOINTS
+            II = NPOINTS - KK + 1                                       !FLIP THE RESULTING ARRAYS
+            THETAK = REAL(KK,EB)*PI/REAL(2*NPOINTS + 1,EB)
+            XQUAD(II) = DCOS(THETAK)
+            WSUM = 0._EB
+            DO LL=1,NPOINTS
+               WSUM = WSUM + DSIN(REAL(2*LL-1,EB)*THETAK)/&
+                  REAL(2*LL-1,EB)
+            ENDDO
+            WQUAD(II) = 8._EB*DSIN(THETAK)*WSUM/REAL(2*NPOINTS+1,EB)
+         ENDDO     
+         WQUAD = WQUAD/2._EB                                            !MY ADDITION
       
-      elseif (trim(which_quad).eq.'odd-rank') then
-         do kk=1,npoints
-            ii = npoints - kk + 1                                       !Flip the resulting arrays
-            thetak = real(kk,eb)*pi/real(2*npoints,eb)
-            xquad(ii) = dcos(thetak)
-            wsum = 0._eb
-            do ll=1,npoints
-               wsum = wsum + dsin(real(2*ll-1,eb)*thetak)/&
-                  real(2*ll-1,eb)
-            enddo
-            wquad(ii) = 2._eb*real(2-kron_delta(kk,npoints),eb)*&
-                        dsin(thetak)*wsum/npoints
-         enddo      
-         wquad = wquad/2._eb                                            !My addition
-      else
-         call shutdown('quad_gauss_chebyshev: quadrature not specified')
-      endif  
+      ELSEIF (TRIM(WHICH_QUAD).EQ.'ODD-RANK') THEN
+         DO KK=1,NPOINTS
+            II = NPOINTS - KK + 1                                       !FLIP THE RESULTING ARRAYS
+            THETAK = REAL(KK,EB)*PI/REAL(2*NPOINTS,EB)
+            XQUAD(II) = DCOS(THETAK)
+            WSUM = 0._EB
+            DO LL=1,NPOINTS
+               WSUM = WSUM + DSIN(REAL(2*LL-1,EB)*THETAK)/&
+                  REAL(2*LL-1,EB)
+            ENDDO
+            WQUAD(II) = 2._EB*REAL(2-KRON_DELTA(KK,NPOINTS),EB)*&
+                        DSIN(THETAK)*WSUM/NPOINTS
+         ENDDO      
+         WQUAD = WQUAD/2._EB                                            !MY ADDITION
+      ELSE
+         CALL SHUTDOWN('QUAD_GAUSS_CHEBYSHEV: QUADRATURE NOT SPECIFIED')
+      ENDIF  
       
-   endsubroutine quad_gauss_chebyshev
+   ENDSUBROUTINE QUAD_GAUSS_CHEBYSHEV
 
 
 !> \brief Add new value to a growing histogram
