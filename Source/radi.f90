@@ -4405,10 +4405,20 @@ BAND_LOOP: DO IBND = IBND_LOW,NUMBER_SPECTRAL_BANDS
             ENDIF                                     ! (use information of the cell adjacent to the boundary)
             IF (SLW_MODEL) THEN
                Z_ARRAY(1:N_TRACKED_SPECIES) = ZZ(BC%IIG,BC%JJG,BC%KKG,1:N_TRACKED_SPECIES)
-               R_MIXTURE = RSUM(BC%IIG,BC%JJG,BC%KKG)
-               MOL_RAT = GET_VOLUME_FRACTION(H2O_INDEX,Z_ARRAY,R_MIXTURE)/&
-                  (GET_VOLUME_FRACTION(CO2_INDEX,Z_ARRAY,R_MIXTURE) + TWENTY_EPSILON_EB)
-               BBF = A_WSGG(B1%TMP_F,MOL_RAT,IBND)
+               R_MIXTURE = RSUM(BC%IIG,BC%JJG,BC%KKG)               
+               X_H2O = GET_VOLUME_FRACTION(H2O_INDEX,Z_ARRAY,R_MIXTURE)
+               X_CO2 = GET_VOLUME_FRACTION(CO2_INDEX,Z_ARRAY,R_MIXTURE)
+               TOTAL_P = PBAR(BC%KKG,PRESSURE_ZONE(BC%IIG,BC%JJG,BC%KKG)) + &
+                  RHO(BC%IIG,BC%JJG,BC%KKG)*(H(BC%IIG,BC%JJG,BC%KKG) - &
+                  KRES(I,BC%JJG,BC%KKG))    ! Total pressure
+               SLW_XS(SLW_ID_H2O) = X_H2O
+               SLW_XS(SLW_ID_CO2) = X_CO2
+               CALL COMPUTE_SLW_GAS_PARAMETERS(&
+                  DUMMY_EB,BBF,SLW_CJ_SUP_REF(IBND),&
+                  SLW_CSUP_LOC0,SLW_FJ_REF(IBND),SLW_FJ_SUP_REF(IBND),&
+                  SLW_F0,B1%TMP_F,SLW_XS,&
+                  NONUNIFORM_METHOD=SLW_NUNI_INTERNAL,&
+                  TRANSPARENT_WINDOW=SLW_TRANSPARENT_WINDOW)
             ENDIF
             SF  => SURFACE(WC%SURF_INDEX)
             OUTRAD_W(IW) = BBF*RPI*B1%Q_RAD_OUT
