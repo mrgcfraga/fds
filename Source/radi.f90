@@ -2808,6 +2808,8 @@ LOGICAL :: SLW_C_DISCRETIZATION,SLW_F_DISCRETIZATION
 CHARACTER(30) :: SLW_NUNI_INTERNAL
 REAL(EB),ALLOCATABLE,DIMENSION(:) :: SLW_CJ_REF,&
    SLW_CJ_SUP_REF,SLW_FJ_REF,SLW_FJ_SUP_REF
+REAL(EB),ALLOCATABLE,DIMENSION(:,:,:) :: TMP_INPUT,X_CO2_INPUT,&
+   X_H2O_INPUT 
 
 CONTAINS
 
@@ -3457,6 +3459,7 @@ IF (SLW_MODEL) THEN
    CALL READ_ALBDF_INFO_2
    CALL READ_ALDBF
    CALL PREPARE_NONUNIFORM_SLW
+   IF (SLW_VERIFICATION) CALL READ_SLW_VERIFICATION_FILE
 ENDIF
 
 END SUBROUTINE INIT_RADIATION
@@ -3561,6 +3564,56 @@ SUBROUTINE PREPARE_NONUNIFORM_SLW
    ENDIF
 
 ENDSUBROUTINE PREPARE_NONUNIFORM_SLW
+
+!====================================================================
+!SUBROUTINE TO READ AN EXTERNAL FILE WITH THE INFORMATION FOR
+!DOING VERIFICATION CALCULATIONS WITH THE SLW MODEL
+!====================================================================
+SUBROUTINE READ_SLW_VERIFICATION_FILE
+
+   !-----------------------------------------------------------------
+   !DECLARATION OF VARIABLES
+   !-----------------------------------------------------------------
+   USE COMP_FUNCTIONS, ONLY: CHECKFILEEXISTS,GET_FILE_NUMBER,&
+                              SHUTDOWN
+   USE MEMORY_FUNCTIONS, ONLY: CHKMEMERR
+   INTEGER :: IN_UNIT,IERR
+   INTEGER :: IMIN,IMAX,JMIN,JMAX,KMIN,KMAX
+   INTEGER :: I,J,K
+
+   !--------------------------------------------------------------------
+   !OPEN UNIT
+   !--------------------------------------------------------------------
+   CALL CHECKFILEEXISTS(SLW_VERIFICATION_FILE)
+   IN_UNIT = GET_FILE_NUMBER()
+   OPEN(UNIT=IN_UNIT,FILE=SLW_VERIFICATION_FILE,&
+        FORM='FORMATTED',ACTION='READ')
+   
+   !--------------------------------------------------------------------
+   !READ INITIAL LINE AND ALLOCATE ARRAYS
+   !--------------------------------------------------------------------
+   READ(IN_UNIT,*) IMIN,IMAX,JMIN,JMAX,KMIN,KMAX
+   ALLOCATE(TMP_INPUT(IMIN:IMAX,JMIN:JMAX,KMIN:KMAX),STAT=IERR)
+   CALL CHKMEMERR('READ_SLW_VERIFICATION_FILE','TMP_INPUT',IERR)
+   ALLOCATE(X_H2O_INPUT(IMIN:IMAX,JMIN:JMAX,KMIN:KMAX),STAT=IERR)
+   CALL CHKMEMERR('READ_SLW_VERIFICATION_FILE','X_H2O_INPUT',IERR)
+   ALLOCATE(X_CO2_INPUT(IMIN:IMAX,JMIN:JMAX,KMIN:KMAX),STAT=IERR)
+   CALL CHKMEMERR('READ_SLW_VERIFICATION_FILE','X_CO2_INPUT',IERR)
+
+   !--------------------------------------------------------------------
+   !READ DATA
+   !--------------------------------------------------------------------
+   DO K=KMIN,KMAX
+      DO J=JMIN,JMAX
+         DO I=IMIN,IMAX
+            READ(IN_UNIT,*) TMP_INPUT(I,J,K),&
+               X_CO2_INPUT(I,J,K),X_H2O_INPUT(I,J,K)
+         ENDDO
+      ENDDO
+   ENDDO
+   CLOSE(IN_UNIT)
+
+ENDSUBROUTINE READ_SLW_VERIFICATION_FILE
 
 !====================================================================
 !SUBROUTINE TO READ THE SIZES OF THE ALBDF-RELATED ARRAYS FROM AN
@@ -3918,6 +3971,7 @@ INTEGER :: IBND_LOW,IBND_UP
 LOGICAL :: SLW_TRANSPARENT_WINDOW
 IF (SLW_MODEL) THEN
    ALLOCATE(SLW_XS(NUMBER_OF_RAD_SPECIES))
+   IF (SLW_VERIFICATION) TMP = TMP_INPUT
 ENDIF
 
 ALLOCATE(Z_ARRAY(N_TRACKED_SPECIES))
@@ -4012,8 +4066,13 @@ IF (UPDATE_INTENSITY) THEN
             DO I=1,IBAR
                Z_ARRAY(1:N_TRACKED_SPECIES) = ZZ(I,J,K,1:N_TRACKED_SPECIES)
                R_MIXTURE = RSUM(I,J,K)
-               X_H2O = GET_VOLUME_FRACTION(H2O_INDEX,Z_ARRAY,R_MIXTURE)
-               X_CO2 = GET_VOLUME_FRACTION(CO2_INDEX,Z_ARRAY,R_MIXTURE)
+               IF (SLW_VERIFICATION) THEN
+                  X_H2O = X_H2O_INPUT(I,J,K)
+                  X_CO2 = X_CO2_INPUT(I,J,K)
+               ELSE
+                  X_H2O = GET_VOLUME_FRACTION(H2O_INDEX,Z_ARRAY,R_MIXTURE)
+                  X_CO2 = GET_VOLUME_FRACTION(CO2_INDEX,Z_ARRAY,R_MIXTURE)
+               ENDIF
                TOTAL_P = PBAR(K,PRESSURE_ZONE(I,J,K)) + RHO(I,J,K)*(H(I,J,K)-KRES(I,J,K))    ! Total pressure
                IF (SLW_PREF.LT.TOTAL_P) SLW_PREF = TOTAL_P
                IF (SLW_XSREF(SLW_ID_H2O).LT.X_H2O) SLW_XSREF(SLW_ID_H2O) = X_H2O
@@ -4228,8 +4287,13 @@ BAND_LOOP: DO IBND = IBND_LOW,NUMBER_SPECTRAL_BANDS
                ENDIF
                Z_ARRAY(1:N_TRACKED_SPECIES) = ZZ(I,J,K,1:N_TRACKED_SPECIES)                  ! Mass frac of the tracked species
                R_MIXTURE = RSUM(I,J,K)                                                       ! Specific gas constant of the mixture
-               X_H2O = GET_VOLUME_FRACTION(H2O_INDEX,Z_ARRAY,R_MIXTURE)
-               X_CO2 = GET_VOLUME_FRACTION(CO2_INDEX,Z_ARRAY,R_MIXTURE)
+               IF (SLW_VERIFICATION) THEN
+                  X_H2O = X_H2O_INPUT(I,J,K)
+                  X_CO2 = X_CO2_INPUT(I,J,K)
+               ELSE
+                  X_H2O = GET_VOLUME_FRACTION(H2O_INDEX,Z_ARRAY,R_MIXTURE)
+                  X_CO2 = GET_VOLUME_FRACTION(CO2_INDEX,Z_ARRAY,R_MIXTURE)
+               ENDIF
                TOTAL_P = PBAR(K,PRESSURE_ZONE(I,J,K)) + RHO(I,J,K)*(H(I,J,K)-KRES(I,J,K))    ! Total pressure
                SLW_XS(SLW_ID_H2O) = X_H2O
                SLW_XS(SLW_ID_CO2) = X_CO2
